@@ -3,13 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Viscosímetro Capilar 50°C</title>
+  <title>Viscosímetro Capilar 50°C - Rastreo Real de Menisco</title>
   <style>
     :root {
       --bg-color: #0f172a;
+      --card-bg: #1e293b;
       --accent-green: #22c55e;
       --accent-red: #ef4444;
       --accent-blue: #3b82f6;
+      --accent-yellow: #eab308;
       --text-light: #f8fafc;
     }
     body {
@@ -25,35 +27,29 @@
     }
     header {
       width: 100%;
-      padding: 12px;
+      padding: 14px;
       background: #0284c7;
       text-align: center;
       box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
     }
-    header h1 {
-      margin: 0;
-      font-size: 1.1rem;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-    }
+    header h1 { margin: 0; font-size: 1.15rem; text-transform: uppercase; letter-spacing: 1px; }
+    header p { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.9; }
 
     .main-container {
       width: 100%;
       max-width: 480px;
-      padding: 14px;
+      padding: 15px;
       box-sizing: border-box;
       display: flex;
       flex-direction: column;
-      gap: 14px;
-      flex: 1;
-      justify-content: space-between;
+      gap: 12px;
     }
 
+    /* 380px * 1.30 = 494px de alto */
     .camera-card {
       position: relative;
       width: 100%;
-      height: 500px;
-      max-height: 70vh;
+      height: 494px;
       background: #000;
       border-radius: 12px;
       overflow: hidden;
@@ -93,7 +89,7 @@
       border-radius: 20px;
       font-size: 0.78rem;
       font-weight: bold;
-      background: rgba(0,0,0,0.8);
+      background: rgba(0,0,0,0.75);
       backdrop-filter: blur(4px);
       z-index: 10;
     }
@@ -105,7 +101,7 @@
       font-size: 1.4rem;
       font-weight: 800;
       font-family: monospace;
-      background: rgba(0,0,0,0.85);
+      background: rgba(0,0,0,0.8);
       padding: 4px 12px;
       border-radius: 8px;
       color: #38bdf8;
@@ -116,7 +112,6 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
-      padding-bottom: 6px;
     }
 
     .btn-row {
@@ -126,7 +121,7 @@
 
     button {
       flex: 1;
-      padding: 15px;
+      padding: 14px;
       border: none;
       border-radius: 8px;
       font-weight: bold;
@@ -139,12 +134,35 @@
     .btn-ready { background: var(--accent-green); color: white; }
     .btn-reset { background: #475569; color: white; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .result-card {
+      background: var(--card-bg);
+      padding: 15px;
+      border-radius: 12px;
+      border-left: 6px solid #64748b;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .result-card.apto { border-left-color: var(--accent-green); background: #064e3b; }
+    .result-card.descarte { border-left-color: var(--accent-red); background: #7f1d1d; }
+
+    .info-box {
+      background: #1e293b;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
   </style>
 </head>
 <body>
 
   <header>
     <h1>Viscosímetro Capilar 50°C</h1>
+    <p>Rastreo por Visión de Computador (Gradiente de Menisco)</p>
   </header>
 
   <div class="main-container">
@@ -180,6 +198,18 @@
       </div>
     </div>
 
+    <div id="result-box" class="result-card">
+      <strong id="result-title">Estado del Ensayo: Inactivo</strong>
+      <span id="result-desc">Activa la cámara, acomoda el tubo por encima de la línea verde y pulsa "Listo". Los 30.0s iniciarán cuando la línea amarilla cruce la línea verde.</span>
+    </div>
+
+    <div class="info-box">
+      <strong>Instrucciones de Rastreo Automático:</strong><br>
+      1. Activa la cámara y encuadra el tubo con el nivel por encima de la <strong>línea verde</strong>.<br>
+      2. Pulsa <strong>Listo</strong>; cuando la <strong>línea amarilla</strong> cruce la <strong>línea verde</strong>, arrancarán los 30.0s.<br>
+      3. Al terminar los 30.0s, se congelará la foto y, si el menisco queda <strong>por debajo</strong> de la <strong>línea roja</strong> el aceite está <strong>BUENO</strong>; si queda <strong>por encima</strong> está <strong>MALO</strong>.
+    </div>
+
   </div>
 
   <script>
@@ -190,6 +220,9 @@
 
     const timerDisplay = document.getElementById('timer-display');
     const statusBadge = document.getElementById('status-badge');
+    const resultBox = document.getElementById('result-box');
+    const resultTitle = document.getElementById('result-title');
+    const resultDesc = document.getElementById('result-desc');
     const btnCam = document.getElementById('btn-cam');
     const btnReady = document.getElementById('btn-ready');
 
@@ -402,6 +435,8 @@
       timerStarted = false;
       testCompleted = true;
       captureSnapshot();
+      statusBadge.innerText = "📷 Foto Capturada (30.0s)";
+      statusBadge.style.color = "#38bdf8";
 
       let hFinalMedida = 10.186 - ((detectedYPercent - START_LINE_Y) / (LIMIT_LINE_Y - START_LINE_Y)) * (10.186 - 6.58);
       hFinalMedida = Math.max(0, Math.min(12, hFinalMedida)).toFixed(2);
@@ -409,11 +444,13 @@
       // detectedYPercent > LIMIT_LINE_Y -> línea amarilla POR DEBAJO de la línea roja -> ACEITE BUENO
       // detectedYPercent <= LIMIT_LINE_Y -> línea amarilla POR ENCIMA (o en) la línea roja -> ACEITE MALO
       if (detectedYPercent > LIMIT_LINE_Y) {
-        statusBadge.innerText = `🟢 BUENO (${hFinalMedida} cm)`;
-        statusBadge.style.color = "#22c55e";
+        resultBox.className = "result-card apto";
+        resultTitle.innerText = "🟢 ACEITE BUENO (APTO)";
+        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (por debajo de la línea de descarte de 6.58 cm). Viscosidad < 50.3 mPa·s. Compuestos Polares Totales < 25%. Muestra segura a 50°C.`;
       } else {
-        statusBadge.innerText = `🔴 MALO (${hFinalMedida} cm)`;
-        statusBadge.style.color = "#ef4444";
+        resultBox.className = "result-card descarte";
+        resultTitle.innerText = "🔴 ACEITE MALO (DESCARTAR)";
+        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (por encima de la línea de descarte de 6.58 cm). Viscosidad ≥ 50.3 mPa·s. CPT ≥ 25%. No alcanzó el límite de fluidez.`;
       }
     }
 
@@ -441,6 +478,10 @@
       dynamicText.setAttribute('y', START_LINE_Y - 2);
       dynamicLine.setAttribute('opacity', stream ? '1' : '0');
       dynamicText.setAttribute('opacity', stream ? '1' : '0');
+
+      resultBox.className = "result-card";
+      resultTitle.innerText = "Estado del Ensayo: Inactivo";
+      resultDesc.innerText = "Activa la cámara, acomoda el tubo por encima de la línea verde y pulsa \"Listo\". Los 30.0s iniciarán cuando la línea amarilla cruce la línea verde.";
 
       if (stream) {
         requestAnimationFrame(trackLiquidLevel);
