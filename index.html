@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Viscosímetro Capilar 50°C - Rastreo Real de Menisco</title>
+  <style>
+    :root {
+      --bg-color: #0f172a;
+      --card-bg: #1e293b;
+      --accent-green: #22c55e;
+      --accent-red: #ef4444;
+      --accent-blue: #3b82f6;
+      --accent-yellow: #eab308;
+      --text-light: #f8fafc;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-light);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+    header {
+      width: 100%;
+      padding: 14px;
+      background: #0284c7;
+      text-align: center;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
+    }
+    header h1 { margin: 0; font-size: 1.15rem; text-transform: uppercase; letter-spacing: 1px; }
+    header p { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.9; }
+
+    .main-container {
+      width: 100%;
+      max-width: 480px;
+      padding: 15px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .camera-card {
+      position: relative;
+      width: 100%;
+      height: 380px;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 2px solid #334155;
+    }
+
+    video, canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .overlay-svg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .status-badge {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 0.78rem;
+      font-weight: bold;
+      background: rgba(0,0,0,0.75);
+      backdrop-filter: blur(4px);
+      z-index: 10;
+    }
+
+    .timer-display {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      font-size: 1.4rem;
+      font-weight: 800;
+      font-family: monospace;
+      background: rgba(0,0,0,0.8);
+      padding: 4px 12px;
+      border-radius: 8px;
+      color: #38bdf8;
+      z-index: 10;
+    }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 10px;
+    }
+
+    button {
+      flex: 1;
+      padding: 14px;
+      border: none;
+      border-radius: 8px;
+      font-weight: bold;
+      font-size: 0.95rem;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-cam { background: var(--accent-blue); color: white; }
+    .btn-ready { background: var(--accent-green); color: white; }
+    .btn-reset { background: #475569; color: white; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .result-card {
+      background: var(--card-bg);
+      padding: 15px;
+      border-radius: 12px;
+      border-left: 6px solid #64748b;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .result-card.apto { border-left-color: var(--accent-green); background: #064e3b; }
+    .result-card.descarte { border-left-color: var(--accent-red); background: #7f1d1d; }
+
+    .info-box {
+      background: #1e293b;
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Viscosímetro Capilar 50°C</h1>
+    <p>Rastreo por Visión de Computador (Gradiente de Menisco)</p>
+  </header>
+
+  <div class="main-container">
+
+    <div class="camera-card">
+      <video id="webcam" autoplay playsinline muted></video>
+      <canvas id="proc-canvas" style="display:none;"></canvas>
+
+      <svg class="overlay-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <!-- Marca Fija Verde: h0 (10.186 cm) -->
+        <line x1="5" y1="25" x2="95" y2="25" stroke="#22c55e" stroke-width="2" stroke-dasharray="3,3"/>
+        <text x="7" y="22" fill="#22c55e" font-size="3.8" font-weight="bold">LÍNEA INICIO h0 (10.186 cm)</text>
+
+        <!-- Línea Dinámica de Rastreo Real del Líquido -->
+        <line id="dynamic-level-line" x1="5" y1="25" x2="95" y2="25" stroke="#eab308" stroke-width="3" opacity="0"/>
+        <text id="dynamic-level-text" x="55" y="22" fill="#eab308" font-size="3.5" font-weight="bold" opacity="0">LÍQUIDO DETECTADO</text>
+
+        <!-- Marca Fija Roja: h_límite (6.58 cm a 50°C) -->
+        <line x1="5" y1="65" x2="95" y2="65" stroke="#ef4444" stroke-width="2.5"/>
+        <text x="7" y="62" fill="#ef4444" font-size="3.8" font-weight="bold">LÍMITE DESCARTE (6.58 cm)</text>
+      </svg>
+
+      <div id="status-badge" class="status-badge">1. Activa la Cámara</div>
+      <div id="timer-display" class="timer-display">30.0s</div>
+    </div>
+
+    <div class="controls">
+      <div class="btn-row">
+        <button id="btn-cam" class="btn-cam" onclick="initCamera()">1. Activar Cámara</button>
+        <button id="btn-ready" class="btn-ready" onclick="setReady()" disabled>2. Listo</button>
+        <button id="btn-reset" class="btn-reset" onclick="resetApp()">Reiniciar</button>
+      </div>
+    </div>
+
+    <div id="result-box" class="result-card">
+      <strong id="result-title">Estado del Ensayo: Inactivo</strong>
+      <span id="result-desc">Activa la cámara, acomoda el tubo por encima de la línea verde y pulsa "Listo". Los 30.0s iniciarán cuando la línea amarilla cruce la línea verde.</span>
+    </div>
+
+    <div class="info-box">
+      <strong>Instrucciones de Rastreo Automático:</strong><br>
+      1. Activa la cámara y encuadra el tubo con el nivel por encima de la <strong>línea verde</strong>.<br>
+      2. Pulsa <strong>Listo</strong>; cuando la <strong>línea amarilla</strong> cruce la <strong>línea verde</strong>, arrancarán los 30.0s.<br>
+      3. Al terminar los 30.0s, si el menisco queda <strong>por debajo</strong> de la <strong>línea roja</strong>, se descarta el aceite.
+    </div>
+
+  </div>
+
+  <script>
+    const video = document.getElementById('webcam');
+    const procCanvas = document.getElementById('proc-canvas');
+    const ctx = procCanvas.getContext('2d', { willReadFrequently: true });
+
+    const timerDisplay = document.getElementById('timer-display');
+    const statusBadge = document.getElementById('status-badge');
+    const resultBox = document.getElementById('result-box');
+    const resultTitle = document.getElementById('result-title');
+    const resultDesc = document.getElementById('result-desc');
+    const btnCam = document.getElementById('btn-cam');
+    const btnReady = document.getElementById('btn-ready');
+
+    const dynamicLine = document.getElementById('dynamic-level-line');
+    const dynamicText = document.getElementById('dynamic-level-text');
+
+    const START_LINE_Y = 25.0; // Línea verde (10.186 cm)
+    const LIMIT_LINE_Y = 65.0; // Línea roja (6.58 cm)
+    const REQUIRED_CROSS_FRAMES = 5;
+    const duration = 30.0;
+
+    let stream = null;
+    let armedForStart = false;
+    let timerStarted = false;
+    let testCompleted = false;
+    let crossFramesCount = 0;
+    let timerInterval = null;
+    let startTime = 0;
+
+    let detectedYPercent = START_LINE_Y;
+
+    async function initCamera() {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: "environment" } },
+          audio: false
+        });
+      } catch (e) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      video.srcObject = stream;
+      armedForStart = false;
+      timerStarted = false;
+      testCompleted = false;
+      crossFramesCount = 0;
+
+      statusBadge.innerText = "📷 Cámara activa. Pulsa 'Listo'";
+      statusBadge.style.color = "#38bdf8";
+      btnCam.disabled = true;
+      btnReady.disabled = false;
+
+      dynamicLine.setAttribute('opacity', '1');
+      dynamicText.setAttribute('opacity', '1');
+
+      requestAnimationFrame(trackLiquidLevel);
+    }
+
+    function setReady() {
+      if (!stream || timerStarted || testCompleted) return;
+      armedForStart = true;
+      crossFramesCount = 0;
+      btnReady.disabled = true;
+      statusBadge.innerText = "⏳ Listo. Esperando cruce de línea verde...";
+      statusBadge.style.color = "#22c55e";
+    }
+
+    function trackLiquidLevel() {
+      if (!stream) return;
+
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        procCanvas.width = 160;
+        procCanvas.height = 240;
+        ctx.drawImage(video, 0, 0, procCanvas.width, procCanvas.height);
+
+        const imgData = ctx.getImageData(60, 0, 40, procCanvas.height);
+        const data = imgData.data;
+        const h = procCanvas.height;
+        const w = 40;
+
+        let maxGradient = 0;
+        let bestY = 0;
+
+        for (let y = 10; y < h - 10; y++) {
+          let lumCurrent = 0;
+          let lumNext = 0;
+
+          for (let x = 0; x < w; x++) {
+            let idxC = (y * w + x) * 4;
+            let idxN = ((y + 1) * w + x) * 4;
+
+            lumCurrent += 0.299 * data[idxC] + 0.587 * data[idxC + 1] + 0.114 * data[idxC + 2];
+            lumNext += 0.299 * data[idxN] + 0.587 * data[idxN + 1] + 0.114 * data[idxN + 2];
+          }
+
+          let grad = Math.abs(lumNext - lumCurrent);
+          if (grad > maxGradient) {
+            maxGradient = grad;
+            bestY = y;
+          }
+        }
+
+        if (maxGradient > 15) {
+          detectedYPercent = (bestY / h) * 100;
+        }
+
+        if (!testCompleted) {
+          dynamicLine.setAttribute('y1', detectedYPercent);
+          dynamicLine.setAttribute('y2', detectedYPercent);
+          dynamicText.setAttribute('y', Math.max(10, detectedYPercent - 2));
+        }
+
+        if (armedForStart && !timerStarted && !testCompleted) {
+          if (detectedYPercent > START_LINE_Y) {
+            crossFramesCount++;
+            if (crossFramesCount >= REQUIRED_CROSS_FRAMES) {
+              startMeasurement();
+            }
+          } else {
+            crossFramesCount = 0;
+          }
+        }
+      }
+
+      requestAnimationFrame(trackLiquidLevel);
+    }
+
+    function startMeasurement() {
+      if (timerStarted) return;
+
+      armedForStart = false;
+      timerStarted = true;
+      statusBadge.innerText = "🔍 RASTREANDO MENISCO (30.0s)...";
+      statusBadge.style.color = "#eab308";
+
+      startTime = Date.now();
+      timerInterval = setInterval(updateTimer, 50);
+    }
+
+    function updateTimer() {
+      let elapsed = (Date.now() - startTime) / 1000;
+      let remaining = Math.max(0, duration - elapsed);
+      timerDisplay.innerText = remaining.toFixed(1) + "s";
+
+      if (remaining <= 0) {
+        clearInterval(timerInterval);
+        finishTest();
+      }
+    }
+
+    function finishTest() {
+      timerStarted = false;
+      testCompleted = true;
+      statusBadge.innerText = "📷 Evaluación Óptica Completada";
+      statusBadge.style.color = "#38bdf8";
+
+      let hFinalMedida = 10.186 - ((detectedYPercent - START_LINE_Y) / (LIMIT_LINE_Y - START_LINE_Y)) * (10.186 - 6.58);
+      hFinalMedida = Math.max(0, Math.min(12, hFinalMedida)).toFixed(2);
+
+      // Si detectedYPercent > LIMIT_LINE_Y, el menisco está POR DEBAJO de la línea roja en pantalla (altura < 6.58 cm)
+      if (detectedYPercent > LIMIT_LINE_Y) {
+        resultBox.className = "result-card descarte";
+        resultTitle.innerText = "🔴 DESCARTAR ACEITE (NO PASA)";
+        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (por debajo de la línea de descarte de 6.58 cm). Viscosidad ≥ 50.3 mPa·s. CPT ≥ 25%. Se alcanzó el límite de descarte.`;
+      } else {
+        resultBox.className = "result-card apto";
+        resultTitle.innerText = "🟢 ACEITE APTO (PASA)";
+        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (en o por encima de la línea de descarte de 6.58 cm). Viscosidad < 50.3 mPa·s. Compuestos Polares Totales < 25%. Muestra segura a 50°C.`;
+      }
+    }
+
+    function resetApp() {
+      clearInterval(timerInterval);
+      timerStarted = false;
+      testCompleted = false;
+      crossFramesCount = 0;
+      armedForStart = false;
+      detectedYPercent = START_LINE_Y;
+
+      timerDisplay.innerText = "30.0s";
+      statusBadge.innerText = stream ? "📷 Cámara activa. Pulsa 'Listo'" : "1. Activa la Cámara";
+      statusBadge.style.color = stream ? "#38bdf8" : "#fff";
+      btnReady.disabled = !stream;
+
+      dynamicLine.setAttribute('y1', START_LINE_Y);
+      dynamicLine.setAttribute('y2', START_LINE_Y);
+      dynamicText.setAttribute('y', START_LINE_Y - 2);
+      dynamicLine.setAttribute('opacity', stream ? '1' : '0');
+      dynamicText.setAttribute('opacity', stream ? '1' : '0');
+
+      resultBox.className = "result-card";
+      resultTitle.innerText = "Estado del Ensayo: Inactivo";
+      resultDesc.innerText = "Activa la cámara, acomoda el tubo por encima de la línea verde y pulsa \"Listo\". Los 30.0s iniciarán cuando la línea amarilla cruce la línea verde.";
+    }
+  </script>
+</body>
+</html>
