@@ -195,7 +195,7 @@
       <strong>Instrucciones de Rastreo Automático:</strong><br>
       1. Activa la cámara y encuadra el tubo con el nivel por encima de la <strong>línea verde</strong>.<br>
       2. Pulsa <strong>Listo</strong>; cuando la <strong>línea amarilla</strong> cruce la <strong>línea verde</strong>, arrancarán los 30.0s.<br>
-      3. Al terminar los 30.0s, si el menisco queda <strong>por debajo</strong> de la <strong>línea roja</strong>, se descarta el aceite.
+      3. Al terminar los 30.0s, si el menisco queda <strong>por debajo</strong> de la <strong>línea roja</strong> el aceite está <strong>BUENO</strong>; si queda <strong>por encima</strong> está <strong>MALO</strong>.
     </div>
 
   </div>
@@ -395,14 +395,17 @@
       let hFinalMedida = 10.186 - ((detectedYPercent - START_LINE_Y) / (LIMIT_LINE_Y - START_LINE_Y)) * (10.186 - 6.58);
       hFinalMedida = Math.max(0, Math.min(12, hFinalMedida)).toFixed(2);
 
+      // En coordenadas Y del SVG (0 arriba, 100 abajo):
+      // detectedYPercent > LIMIT_LINE_Y significa que la línea amarilla quedó POR DEBAJO de la línea roja -> ACEITE BUENO
+      // detectedYPercent <= LIMIT_LINE_Y significa que la línea amarilla quedó POR ENCIMA (o en) la línea roja -> ACEITE MALO
       if (detectedYPercent > LIMIT_LINE_Y) {
-        resultBox.className = "result-card descarte";
-        resultTitle.innerText = "🔴 DESCARTAR ACEITE (NO PASA)";
-        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (por debajo de la línea de descarte de 6.58 cm). Viscosidad ≥ 50.3 mPa·s. CPT ≥ 25%. Se alcanzó el límite de descarte.`;
-      } else {
         resultBox.className = "result-card apto";
-        resultTitle.innerText = "🟢 ACEITE APTO (PASA)";
-        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (en o por encima de la línea de descarte de 6.58 cm). Viscosidad < 50.3 mPa·s. Compuestos Polares Totales < 25%. Muestra segura a 50°C.`;
+        resultTitle.innerText = "🟢 ACEITE BUENO (APTO)";
+        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (por debajo de la línea de descarte de 6.58 cm). Viscosidad < 50.3 mPa·s. Compuestos Polares Totales < 25%. Muestra segura a 50°C.`;
+      } else {
+        resultBox.className = "result-card descarte";
+        resultTitle.innerText = "🔴 ACEITE MALO (DESCARTAR)";
+        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (por encima de la línea de descarte de 6.58 cm). Viscosidad ≥ 50.3 mPa·s. CPT ≥ 25%. No alcanzó el límite de fluidez.`;
       }
     }
 
