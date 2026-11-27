@@ -221,16 +221,20 @@
     const REQUIRED_CROSS_FRAMES = 5;
     const duration = 30.0;
 
-    // Parámetros de estabilización óptica
-    const SMOOTHING_ALPHA = 0.2;   // Suavizado exponencial (0.15 - 0.25)
-    const SEARCH_WINDOW_PCT = 14.0; // Radio de búsqueda en % alrededor de la línea actual
-    const MIN_GRADIENT = 25;        // Umbral mínimo de contraste
+    // Parámetros de fijación y estabilización del menisco
+    const SMOOTHING_ALPHA = 0.15;    // Suavizado fuerte para evitar temblor
+    const SEARCH_WINDOW_PCT = 4.0;   // Ventana estrecha (±4%) una vez fijado el menisco
+    const DISTANCE_PENALTY = 0.35;   // Favorece mantener la posición actual frente a otro borde
+    const MAX_STEP_PCT = 1.2;        // Máximo desplazamiento permitido por fotograma
+    const MIN_GRADIENT = 25;         // Umbral mínimo de contraste
+    const MAX_LOST_FRAMES = 12;      // Cuadros sin detección antes de permitir re-fijación
 
     let stream = null;
     let armedForStart = false;
     let timerStarted = false;
     let testCompleted = false;
     let crossFramesCount = 0;
+    let lostFramesCount = 0;
     let timerInterval = null;
     let startTime = 0;
 
@@ -252,6 +256,7 @@
       timerStarted = false;
       testCompleted = false;
       crossFramesCount = 0;
+      lostFramesCount = 0;
       smoothedYPercent = START_LINE_Y;
       hasInitialLock = false;
       detectedYPercent = START_LINE_Y;
@@ -279,9 +284,9 @@
     function updateMeniscusY(h, w, data) {
       let minY = 10;
       let maxY = h - 10;
+      const centerY = (smoothedYPercent / 100) * h;
 
       if (hasInitialLock) {
-        const centerY = (smoothedYPercent / 100) * h;
         const halfBand = (SEARCH_WINDOW_PCT / 100) * h;
         minY = Math.max(10, Math.floor(centerY - halfBand));
         maxY = Math.min(h - 10, Math.ceil(centerY + halfBand));
@@ -307,21 +312,38 @@
 
         const gradTop = Math.abs(lumCurr - lumPrev) / w;
         const gradBot = Math.abs(lumNext - lumCurr) / w;
-        const score = (gradTop + gradBot) / 2;
+        const rawGradient = (gradTop + gradBot) / 2;
 
-        if (score > bestScore) {
-          bestScore = score;
-          bestY = y;
+        if (rawGradient >= MIN_GRADIENT) {
+          const distPct = hasInitialLock ? Math.abs(((y - centerY) / h) * 100) : 0;
+          const stickyScore = rawGradient / (1 + distPct * DISTANCE_PENALTY);
+
+          if (stickyScore > bestScore) {
+            bestScore = stickyScore;
+            bestY = y;
+          }
         }
       }
 
-      if (bestY !== null && bestScore >= MIN_GRADIENT) {
+      if (bestY !== null) {
+        lostFramesCount = 0;
         const rawPercent = (bestY / h) * 100;
+
         if (!hasInitialLock) {
           smoothedYPercent = rawPercent;
           hasInitialLock = true;
         } else {
-          smoothedYPercent = SMOOTHING_ALPHA * rawPercent + (1 - SMOOTHING_ALPHA) * smoothedYPercent;
+          // Limita el salto máximo por cuadro para no cambiar de borde
+          const delta = Math.max(-MAX_STEP_PCT, Math.min(MAX_STEP_PCT, rawPercent - smoothedYPercent));
+          const boundedTarget = smoothedYPercent + delta;
+          smoothedYPercent = SMOOTHING_ALPHA * boundedTarget + (1 - SMOOTHING_ALPHA) * smoothedYPercent;
+        }
+        detectedYPercent = smoothedYPercent;
+      } else {
+        lostFramesCount++;
+        // Mantiene la última posición fijada; solo libera si se pierde por varios cuadros seguidos
+        if (lostFramesCount >= MAX_LOST_FRAMES) {
+          hasInitialLock = false;
         }
         detectedYPercent = smoothedYPercent;
       }
@@ -395,9 +417,8 @@
       let hFinalMedida = 10.186 - ((detectedYPercent - START_LINE_Y) / (LIMIT_LINE_Y - START_LINE_Y)) * (10.186 - 6.58);
       hFinalMedida = Math.max(0, Math.min(12, hFinalMedida)).toFixed(2);
 
-      // En coordenadas Y del SVG (0 arriba, 100 abajo):
-      // detectedYPercent > LIMIT_LINE_Y significa que la línea amarilla quedó POR DEBAJO de la línea roja -> ACEITE BUENO
-      // detectedYPercent <= LIMIT_LINE_Y significa que la línea amarilla quedó POR ENCIMA (o en) la línea roja -> ACEITE MALO
+      // detectedYPercent > LIMIT_LINE_Y -> línea amarilla POR DEBAJO de la línea roja -> ACEITE BUENO
+      // detectedYPercent <= LIMIT_LINE_Y -> línea amarilla POR ENCIMA (o en) la línea roja -> ACEITE MALO
       if (detectedYPercent > LIMIT_LINE_Y) {
         resultBox.className = "result-card apto";
         resultTitle.innerText = "🟢 ACEITE BUENO (APTO)";
@@ -414,6 +435,7 @@
       timerStarted = false;
       testCompleted = false;
       crossFramesCount = 0;
+      lostFramesCount = 0;
       armedForStart = false;
       smoothedYPercent = START_LINE_Y;
       hasInitialLock = false;
