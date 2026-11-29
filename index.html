@@ -12,7 +12,6 @@
       --accent-red: #ef4444;
       --accent-blue: #3b82f6;
       --accent-cyan: #38bdf8;
-      --accent-amber: #f59e0b;
       --text-light: #f8fafc;
     }
     body {
@@ -153,18 +152,17 @@
 
     button {
       flex: 1;
-      padding: 13px 10px;
+      padding: 14px;
       border: none;
       border-radius: 8px;
       font-weight: bold;
-      font-size: 0.9rem;
+      font-size: 0.95rem;
       cursor: pointer;
       transition: all 0.2s;
     }
 
     .btn-cam { background: var(--accent-blue); color: white; }
     .btn-ready { background: var(--accent-green); color: white; }
-    .btn-retrack { background: var(--accent-amber); color: #0f172a; }
     .btn-reset { background: #475569; color: white; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -212,7 +210,7 @@
 
         <!-- Línea Dinámica de Rastreo Real del Líquido -->
         <line id="dynamic-level-line" x1="5" y1="25" x2="95" y2="25" stroke="#38bdf8" stroke-width="3" opacity="0"/>
-        <text id="dynamic-level-text" x="55" y="22" fill="#38bdf8" font-size="3.4" font-weight="bold" opacity="0">MENISCO FIJADO</text>
+        <text id="dynamic-level-text" x="55" y="22" fill="#38bdf8" font-size="3.4" font-weight="bold" opacity="0">MENISCO DETECTADO</text>
 
         <!-- Marca Continua Roja de Descarte: h_límite = 4.84 cm (48.4 mm desde base) -->
         <line x1="5" y1="65" x2="95" y2="65" stroke="#ef4444" stroke-width="2.5"/>
@@ -233,20 +231,19 @@
       <div class="btn-row">
         <button id="btn-cam" class="btn-cam" onclick="initCamera()">1. Activar Cámara</button>
         <button id="btn-ready" class="btn-ready" onclick="setReady()" disabled>2. Listo</button>
-        <button id="btn-retrack" class="btn-retrack" onclick="retrackMeniscus()" disabled>Reestablecer menisco</button>
         <button id="btn-reset" class="btn-reset" onclick="resetApp()">Reiniciar</button>
       </div>
     </div>
 
     <div id="result-box" class="result-card">
       <strong id="result-title">Estado del Ensayo: Inactivo</strong>
-      <span id="result-desc">Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa "Listo". Una vez fijado el menisco, seguirá ese objetivo sin saltar a marcas físicas.</span>
+      <span id="result-desc">Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa "Listo". Los 30.0s iniciarán cuando la línea cian cruce la marca verde.</span>
     </div>
 
     <div class="info-box">
       <strong>Protocolo Volumétrico y Óptico (50.0 °C):</strong><br>
       1. Reservorio D = 3.00 cm (A = 7.069 cm²), H = 11.50 cm (81.3 mL máx.), V0 = 50.0 mL → h0 = 7.07 cm.<br>
-      2. Pulsa <strong>Listo</strong>; al cruzar la línea verde (7.07 cm) inician <strong>30.0 s</strong> exactos. El menisco queda fijado a su objetivo; usa <strong>Reestablecer menisco</strong> si necesitas recapturarlo.<br>
+      2. Pulsa <strong>Listo</strong>; al cruzar la línea verde (7.07 cm) inician <strong>30.0 s</strong> exactos.<br>
       3. A los 30.0 s se congela la foto y se evalúa respecto a <strong>h_límite = 4.84 cm</strong> (25% CPT, 50.34 mPa·s, 910.39 kg/m³).
     </div>
 
@@ -265,7 +262,6 @@
     const resultDesc = document.getElementById('result-desc');
     const btnCam = document.getElementById('btn-cam');
     const btnReady = document.getElementById('btn-ready');
-    const btnRetrack = document.getElementById('btn-retrack');
     const zoomSlider = document.getElementById('zoom-slider');
     const zoomValue = document.getElementById('zoom-value');
 
@@ -280,12 +276,12 @@
     const REQUIRED_CROSS_FRAMES = 5;
     const duration = 30.0;
 
-    // Rastreo anclado al objetivo: busca cerca de la posición fijada y conserva su firma de brillo
-    const LOCKED_SEARCH_WINDOW_PCT = 3.5; // Banda estrecha alrededor del objetivo fijado
-    const INITIAL_SEARCH_WINDOW_PCT = 12.0;
-    const MIN_GRADIENT = 14;
+    // Parámetros de rastreo pre-inicio y post-cruce (movimiento real)
+    const SEARCH_WINDOW_PCT = 10.0;
+    const MIN_GRADIENT = 18;
+    const MIN_MOTION_DELTA = 3.5;    // Cambio temporal mínimo para considerar movimiento real tras cruzar inicio
     const MEDIAN_HISTORY_SIZE = 7;
-    const MAX_LOST_FRAMES = 25;           // Tolerancia alta para no soltar el menisco al pasar marcas
+    const MAX_LOST_FRAMES = 15;
 
     let stream = null;
     let videoTrack = null;
@@ -300,9 +296,9 @@
     let timerInterval = null;
     let startTime = 0;
 
+    let prevRowLuminance = null;
     let recentYValues = [];
     let hasInitialLock = false;
-    let targetSignature = null; // { aboveLum, belowLum, signedDelta } del menisco fijado
     let detectedYPercent = START_LINE_Y;
 
     async function requestCameraStream() {
@@ -353,15 +349,14 @@
         testCompleted = false;
         crossFramesCount = 0;
         lostFramesCount = 0;
+        prevRowLuminance = null;
         recentYValues = [];
         hasInitialLock = false;
-        targetSignature = null;
         detectedYPercent = START_LINE_Y;
 
         statusBadge.innerText = "📷 Cámara activa. Pulsa 'Listo'";
         statusBadge.style.color = "#38bdf8";
         btnReady.disabled = false;
-        btnRetrack.disabled = false;
 
         dynamicLine.setAttribute('opacity', '1');
         dynamicText.setAttribute('opacity', '1');
@@ -373,17 +368,6 @@
         statusBadge.innerText = `⚠️ Error cámara: ${err.name || err.message || "Revisa permisos"}`;
         statusBadge.style.color = "#ef4444";
       }
-    }
-
-    function retrackMeniscus() {
-      if (!stream || testCompleted) return;
-      hasInitialLock = false;
-      targetSignature = null;
-      recentYValues = [];
-      crossFramesCount = 0;
-      lostFramesCount = 0;
-      statusBadge.innerText = "🔄 Reestableciendo objetivo de menisco...";
-      statusBadge.style.color = "#f59e0b";
     }
 
     function setupZoomControls() {
@@ -486,8 +470,8 @@
     }
 
     function updateMeniscusY(h, w, data) {
-      const rowLum = new Float32Array(h);
-      const rowYellow = new Float32Array(h);
+      const currentRowLum = new Float32Array(h);
+      const currentRowYellowRatio = new Float32Array(h);
 
       for (let y = 0; y < h; y++) {
         let lumSum = 0;
@@ -502,82 +486,61 @@
             yellowCount++;
           }
         }
-        rowLum[y] = lumSum / w;
-        rowYellow[y] = yellowCount / w;
+        currentRowLum[y] = lumSum / w;
+        currentRowYellowRatio[y] = yellowCount / w;
       }
 
       let minY = 12;
       let maxY = h - 12;
-      const windowPct = hasInitialLock ? LOCKED_SEARCH_WINDOW_PCT : INITIAL_SEARCH_WINDOW_PCT;
-      const anchorPct = hasInitialLock && recentYValues.length > 0
-        ? computeMedian(recentYValues)
-        : detectedYPercent;
-      const centerY = (anchorPct / 100) * h;
 
-      if (hasInitialLock) {
-        const halfBand = (windowPct / 100) * h;
+      if (hasInitialLock && recentYValues.length > 0) {
+        const anchorPct = computeMedian(recentYValues);
+        const centerY = (anchorPct / 100) * h;
+        const halfBand = (SEARCH_WINDOW_PCT / 100) * h;
         minY = Math.max(12, Math.floor(centerY - halfBand));
         maxY = Math.min(h - 12, Math.ceil(centerY + halfBand));
       }
 
-      let bestScore = -Infinity;
-      let bestCandidate = null;
+      const postStartMotionMode = timerStarted;
+      let bestScore = 0;
+      let bestY = null;
 
       for (let y = minY; y < maxY; y++) {
-        // Promedio de 2 filas arriba y 2 filas abajo del borde candidato
-        const aboveLum = (rowLum[y - 2] + rowLum[y - 1]) / 2;
-        const belowLum = (rowLum[y + 1] + rowLum[y + 2]) / 2;
-        const signedDelta = belowLum - aboveLum;
-        const grad = Math.abs(signedDelta);
+        const spatialGrad = Math.abs(currentRowLum[y + 1] - currentRowLum[y]);
+        const temporalMotion = prevRowLuminance
+          ? Math.abs(currentRowLum[y] - prevRowLuminance[y])
+          : 0;
 
-        if (grad < MIN_GRADIENT) continue;
+        let score = 0;
 
-        let score = grad;
-
-        // Evita cinta amarilla física
-        if (rowYellow[y] > 0.35 || rowYellow[y + 1] > 0.35) {
-          score *= 0.15;
+        if (postStartMotionMode) {
+          // Tras cruzar la línea de inicio: exige movimiento temporal real y descarta bordes estáticos
+          if (spatialGrad >= MIN_GRADIENT && temporalMotion >= MIN_MOTION_DELTA) {
+            score = temporalMotion * 3.0 + spatialGrad;
+          }
+        } else {
+          // Antes de la línea de inicio: criterio espacial con apoyo de movimiento y filtro anti-cinta amarilla
+          if (spatialGrad >= MIN_GRADIENT) {
+            score = spatialGrad + temporalMotion * 1.2;
+          }
         }
 
-        // Si ya tenemos el menisco fijado, prioriza conservar su firma y proximidad al objetivo
-        if (hasInitialLock && targetSignature) {
-          const distPct = Math.abs(((y - centerY) / h) * 100);
-          const sameDirection = Math.sign(signedDelta) === Math.sign(targetSignature.signedDelta);
-          const lumDiff = Math.abs(aboveLum - targetSignature.aboveLum) + Math.abs(belowLum - targetSignature.belowLum);
-
-          score -= distPct * 12;
-          score -= lumDiff * 0.35;
-          if (!sameDirection) {
-            score *= 0.25;
-          }
+        if (score > 0 && (currentRowYellowRatio[y] > 0.35 || currentRowYellowRatio[y + 1] > 0.35)) {
+          score *= 0.2;
         }
 
         if (score > bestScore) {
           bestScore = score;
-          bestCandidate = { y, aboveLum, belowLum, signedDelta };
+          bestY = y;
         }
       }
 
-      if (bestCandidate !== null && bestScore > 0) {
+      prevRowLuminance = currentRowLum;
+
+      if (bestY !== null) {
         lostFramesCount = 0;
-        const rawPercent = (bestCandidate.y / h) * 100;
-
-        if (!hasInitialLock) {
-          hasInitialLock = true;
-          targetSignature = {
-            aboveLum: bestCandidate.aboveLum,
-            belowLum: bestCandidate.belowLum,
-            signedDelta: bestCandidate.signedDelta
-          };
-        } else {
-          // Actualiza suavemente la firma del menisco sin dejar que cambie de objeto
-          targetSignature = {
-            aboveLum: 0.85 * targetSignature.aboveLum + 0.15 * bestCandidate.aboveLum,
-            belowLum: 0.85 * targetSignature.belowLum + 0.15 * bestCandidate.belowLum,
-            signedDelta: 0.85 * targetSignature.signedDelta + 0.15 * bestCandidate.signedDelta
-          };
-        }
-
+        hasInitialLock = true;
+        const rawPercent = (bestY / h) * 100;
         recentYValues.push(rawPercent);
         if (recentYValues.length > MEDIAN_HISTORY_SIZE) {
           recentYValues.shift();
@@ -585,10 +548,8 @@
         detectedYPercent = computeMedian(recentYValues);
       } else {
         lostFramesCount++;
-        // Conserva el objetivo fijado durante el cruce de marcas; solo libera si se pierde por muchos cuadros
         if (lostFramesCount >= MAX_LOST_FRAMES) {
           hasInitialLock = false;
-          targetSignature = null;
           recentYValues = [];
         }
         detectedYPercent = recentYValues.length ? computeMedian(recentYValues) : detectedYPercent;
@@ -673,7 +634,6 @@
     function finishTest() {
       timerStarted = false;
       testCompleted = true;
-      btnRetrack.disabled = true;
       captureSnapshot();
       statusBadge.innerText = "📷 Foto Capturada (30.0s)";
       statusBadge.style.color = "#38bdf8";
@@ -699,9 +659,9 @@
       crossFramesCount = 0;
       lostFramesCount = 0;
       armedForStart = false;
+      prevRowLuminance = null;
       recentYValues = [];
       hasInitialLock = false;
-      targetSignature = null;
       detectedYPercent = START_LINE_Y;
 
       snapshotImg.style.display = 'none';
@@ -712,7 +672,6 @@
       statusBadge.style.color = stream ? "#38bdf8" : "#fff";
       btnCam.disabled = Boolean(stream);
       btnReady.disabled = !stream;
-      btnRetrack.disabled = !stream;
 
       dynamicLine.setAttribute('y1', START_LINE_Y);
       dynamicLine.setAttribute('y2', START_LINE_Y);
@@ -722,7 +681,7 @@
 
       resultBox.className = "result-card";
       resultTitle.innerText = "Estado del Ensayo: Inactivo";
-      resultDesc.innerText = "Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa \"Listo\". Una vez fijado el menisco, seguirá ese objetivo sin saltar a marcas físicas.";
+      resultDesc.innerText = "Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa \"Listo\". Los 30.0s iniciarán cuando la línea cian cruce la marca verde.";
 
       if (stream) {
         requestAnimationFrame(trackLiquidLevel);
