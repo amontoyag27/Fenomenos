@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Viscosímetro Capilar 50°C - Rastreo Real de Menisco</title>
+  <title>Viscosímetro Capilar 50°C - Opción B (50 mL / Tubo 3.0 x 11.5 cm)</title>
   <style>
     :root {
       --bg-color: #0f172a;
@@ -32,8 +32,8 @@
       text-align: center;
       box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3);
     }
-    header h1 { margin: 0; font-size: 1.15rem; text-transform: uppercase; letter-spacing: 1px; }
-    header p { margin: 4px 0 0; font-size: 0.85rem; opacity: 0.9; }
+    header h1 { margin: 0; font-size: 1.05rem; text-transform: uppercase; letter-spacing: 0.6px; }
+    header p { margin: 4px 0 0; font-size: 0.82rem; opacity: 0.92; }
 
     .main-container {
       width: 100%;
@@ -60,6 +60,7 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
+      transform-origin: center center;
     }
 
     #snapshot-img {
@@ -108,6 +109,37 @@
       z-index: 10;
     }
 
+    .zoom-bar {
+      background: var(--card-bg);
+      padding: 10px 14px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.85rem;
+      border: 1px solid #334155;
+    }
+
+    .zoom-bar label {
+      font-weight: bold;
+      white-space: nowrap;
+      color: #e2e8f0;
+    }
+
+    .zoom-bar input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent-blue);
+      cursor: pointer;
+    }
+
+    .zoom-value {
+      min-width: 46px;
+      text-align: right;
+      font-family: monospace;
+      font-weight: bold;
+      color: #38bdf8;
+    }
+
     .controls {
       display: flex;
       flex-direction: column;
@@ -154,15 +186,15 @@
       border-radius: 8px;
       font-size: 0.85rem;
       color: #94a3b8;
-      line-height: 1.4;
+      line-height: 1.45;
     }
   </style>
 </head>
 <body>
 
   <header>
-    <h1>Viscosímetro Capilar 50°C</h1>
-    <p>Rastreo por Visión de Computador (Gradiente de Menisco)</p>
+    <h1>Viscosímetro Capilar 50°C - Opción B (50 mL / Tubo 3.0 x 11.5 cm)</h1>
+    <p>D = 3.00 cm (A = 7.069 cm²) · H = 11.50 cm · V0 = 50.0 mL · 50.0 °C</p>
   </header>
 
   <div class="main-container">
@@ -173,21 +205,27 @@
       <canvas id="proc-canvas" style="display:none;"></canvas>
 
       <svg class="overlay-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-        <!-- Marca Fija Verde: h0 (10.186 cm) -->
+        <!-- Marca Punteada Verde de Inicio: h0 = 7.07 cm (70.7 mm) -->
         <line x1="5" y1="25" x2="95" y2="25" stroke="#22c55e" stroke-width="2" stroke-dasharray="3,3"/>
-        <text x="7" y="22" fill="#22c55e" font-size="3.8" font-weight="bold">LÍNEA INICIO h0 (10.186 cm)</text>
+        <text x="7" y="22" fill="#22c55e" font-size="3.6" font-weight="bold">INICIO h0 = 7.07 cm (70.7 mm)</text>
 
         <!-- Línea Dinámica de Rastreo Real del Líquido -->
         <line id="dynamic-level-line" x1="5" y1="25" x2="95" y2="25" stroke="#eab308" stroke-width="3" opacity="0"/>
-        <text id="dynamic-level-text" x="55" y="22" fill="#eab308" font-size="3.5" font-weight="bold" opacity="0">LÍQUIDO DETECTADO</text>
+        <text id="dynamic-level-text" x="55" y="22" fill="#eab308" font-size="3.4" font-weight="bold" opacity="0">MENISCO DETECTADO</text>
 
-        <!-- Marca Fija Roja: h_límite (6.58 cm a 50°C) -->
+        <!-- Marca Continua Roja de Descarte: h_límite = 4.84 cm (48.4 mm desde base) -->
         <line x1="5" y1="65" x2="95" y2="65" stroke="#ef4444" stroke-width="2.5"/>
-        <text x="7" y="62" fill="#ef4444" font-size="3.8" font-weight="bold">LÍMITE DESCARTE (6.58 cm)</text>
+        <text x="7" y="62" fill="#ef4444" font-size="3.6" font-weight="bold">DESCARTE h_límite = 4.84 cm (48.4 mm)</text>
       </svg>
 
       <div id="status-badge" class="status-badge">1. Activa la Cámara</div>
       <div id="timer-display" class="timer-display">30.0s</div>
+    </div>
+
+    <div class="zoom-bar">
+      <label for="zoom-slider">Zoom:</label>
+      <input id="zoom-slider" type="range" min="1" max="4" step="0.1" value="1" oninput="handleZoomInput(this.value)" disabled>
+      <span id="zoom-value" class="zoom-value">1.0x</span>
     </div>
 
     <div class="controls">
@@ -200,14 +238,14 @@
 
     <div id="result-box" class="result-card">
       <strong id="result-title">Estado del Ensayo: Inactivo</strong>
-      <span id="result-desc">Activa la cámara, acomoda el tubo por encima de la línea verde y pulsa "Listo". Los 30.0s iniciarán cuando la línea amarilla cruce la línea verde.</span>
+      <span id="result-desc">Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa "Listo". Los 30.0s iniciarán cuando la línea amarilla cruce la marca verde.</span>
     </div>
 
     <div class="info-box">
-      <strong>Instrucciones de Rastreo Automático:</strong><br>
-      1. Activa la cámara y encuadra el tubo con el nivel por encima de la <strong>línea verde</strong>.<br>
-      2. Pulsa <strong>Listo</strong>; cuando la <strong>línea amarilla</strong> cruce la <strong>línea verde</strong>, arrancarán los 30.0s.<br>
-      3. Al terminar los 30.0s, se congelará la foto y, si el menisco queda <strong>por debajo</strong> de la <strong>línea roja</strong> el aceite está <strong>BUENO</strong>; si queda <strong>por encima</strong> está <strong>MALO</strong>.
+      <strong>Protocolo Volumétrico y Óptico (50.0 °C):</strong><br>
+      1. Reservorio D = 3.00 cm (A = 7.069 cm²), H = 11.50 cm (81.3 mL máx.), V0 = 50.0 mL → h0 = 7.07 cm.<br>
+      2. Pulsa <strong>Listo</strong>; al cruzar la línea verde (7.07 cm) inician <strong>30.0 s</strong> exactos.<br>
+      3. A los 30.0 s se congela la foto y se evalúa respecto a <strong>h_límite = 4.84 cm</strong> (25% CPT, 50.34 mPa·s, 910.39 kg/m³).
     </div>
 
   </div>
@@ -225,12 +263,17 @@
     const resultDesc = document.getElementById('result-desc');
     const btnCam = document.getElementById('btn-cam');
     const btnReady = document.getElementById('btn-ready');
+    const zoomSlider = document.getElementById('zoom-slider');
+    const zoomValue = document.getElementById('zoom-value');
 
     const dynamicLine = document.getElementById('dynamic-level-line');
     const dynamicText = document.getElementById('dynamic-level-text');
 
-    const START_LINE_Y = 25.0; // Línea verde (10.186 cm)
-    const LIMIT_LINE_Y = 65.0; // Línea roja (6.58 cm)
+    // Cotas hidrodinámicas (Opción B)
+    const H0_CM = 7.07;          // Marca verde (70.7 mm)
+    const H_LIMIT_CM = 4.84;     // Marca roja (48.4 mm desde la base)
+    const START_LINE_Y = 25.0;   // Posición Y% de h0 en SVG
+    const LIMIT_LINE_Y = 65.0;   // Posición Y% de h_límite en SVG
     const REQUIRED_CROSS_FRAMES = 5;
     const duration = 30.0;
 
@@ -243,6 +286,10 @@
     const MAX_LOST_FRAMES = 12;
 
     let stream = null;
+    let videoTrack = null;
+    let hardwareZoomSupported = false;
+    let currentZoom = 1.0;
+
     let armedForStart = false;
     let timerStarted = false;
     let testCompleted = false;
@@ -265,6 +312,9 @@
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
       video.srcObject = stream;
+      videoTrack = stream.getVideoTracks()[0] || null;
+      setupZoomControls();
+
       snapshotImg.style.display = 'none';
       snapshotImg.src = '';
 
@@ -288,12 +338,61 @@
       requestAnimationFrame(trackLiquidLevel);
     }
 
+    function setupZoomControls() {
+      hardwareZoomSupported = false;
+      currentZoom = 1.0;
+      zoomSlider.min = "1";
+      zoomSlider.max = "4";
+      zoomSlider.step = "0.1";
+      zoomSlider.value = "1";
+      zoomValue.innerText = "1.0x";
+      zoomSlider.disabled = !videoTrack;
+
+      if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
+        const caps = videoTrack.getCapabilities();
+        if (caps && typeof caps.zoom === 'object' && caps.zoom !== null) {
+          hardwareZoomSupported = true;
+          const minZ = caps.zoom.min || 1;
+          const maxZ = Math.min(caps.zoom.max || 4, 8);
+          const stepZ = caps.zoom.step || 0.1;
+          zoomSlider.min = String(minZ);
+          zoomSlider.max = String(maxZ);
+          zoomSlider.step = String(stepZ);
+          zoomSlider.value = String(Math.max(minZ, Math.min(maxZ, 1)));
+          currentZoom = parseFloat(zoomSlider.value);
+          zoomValue.innerText = currentZoom.toFixed(1) + "x";
+        }
+      }
+      applyVisualZoomTransform();
+    }
+
+    function applyVisualZoomTransform() {
+      const scale = hardwareZoomSupported ? 1 : currentZoom;
+      const transformVal = `scale(${scale})`;
+      video.style.transform = transformVal;
+      snapshotImg.style.transform = transformVal;
+    }
+
+    async function handleZoomInput(val) {
+      currentZoom = parseFloat(val) || 1.0;
+      zoomValue.innerText = currentZoom.toFixed(1) + "x";
+
+      if (hardwareZoomSupported && videoTrack && typeof videoTrack.applyConstraints === 'function') {
+        try {
+          await videoTrack.applyConstraints({ advanced: [{ zoom: currentZoom }] });
+        } catch (err) {
+          hardwareZoomSupported = false;
+        }
+      }
+      applyVisualZoomTransform();
+    }
+
     function setReady() {
       if (!stream || timerStarted || testCompleted) return;
       armedForStart = true;
       crossFramesCount = 0;
       btnReady.disabled = true;
-      statusBadge.innerText = "⏳ Listo. Esperando cruce de línea verde...";
+      statusBadge.innerText = "⏳ Listo. Esperando cruce de 7.07 cm...";
       statusBadge.style.color = "#22c55e";
     }
 
@@ -431,6 +530,12 @@
       }
     }
 
+    function computeMeasuredHeightCm(yPercent) {
+      const fraction = (yPercent - START_LINE_Y) / (LIMIT_LINE_Y - START_LINE_Y);
+      const rawH = H0_CM - fraction * (H0_CM - H_LIMIT_CM);
+      return Math.max(0, Math.min(11.5, rawH));
+    }
+
     function finishTest() {
       timerStarted = false;
       testCompleted = true;
@@ -438,19 +543,17 @@
       statusBadge.innerText = "📷 Foto Capturada (30.0s)";
       statusBadge.style.color = "#38bdf8";
 
-      let hFinalMedida = 10.186 - ((detectedYPercent - START_LINE_Y) / (LIMIT_LINE_Y - START_LINE_Y)) * (10.186 - 6.58);
-      hFinalMedida = Math.max(0, Math.min(12, hFinalMedida)).toFixed(2);
+      const hMeasuredNum = computeMeasuredHeightCm(detectedYPercent);
+      const hFinalMedida = hMeasuredNum.toFixed(2);
 
-      // detectedYPercent > LIMIT_LINE_Y -> línea amarilla POR DEBAJO de la línea roja -> ACEITE BUENO
-      // detectedYPercent <= LIMIT_LINE_Y -> línea amarilla POR ENCIMA (o en) la línea roja -> ACEITE MALO
-      if (detectedYPercent > LIMIT_LINE_Y) {
+      if (hMeasuredNum < H_LIMIT_CM) {
         resultBox.className = "result-card apto";
-        resultTitle.innerText = "🟢 ACEITE BUENO (APTO)";
-        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (por debajo de la línea de descarte de 6.58 cm). Viscosidad < 50.3 mPa·s. Compuestos Polares Totales < 25%. Muestra segura a 50°C.`;
+        resultTitle.innerText = "🟢 ACEITE APTO (PASA) - Viscosidad < 50.34 mPa·s, CPT < 25%";
+        resultDesc.innerText = `Altura medida h = ${hFinalMedida} cm (< ${H_LIMIT_CM.toFixed(2)} cm). Referencia de corte: 25% CPT, 50.34 mPa·s, 910.39 kg/m³ a 50.0 °C.`;
       } else {
         resultBox.className = "result-card descarte";
-        resultTitle.innerText = "🔴 ACEITE MALO (DESCARTAR)";
-        resultDesc.innerText = `Menisco óptico final tras 30.0s: ${hFinalMedida} cm (por encima de la línea de descarte de 6.58 cm). Viscosidad ≥ 50.3 mPa·s. CPT ≥ 25%. No alcanzó el límite de fluidez.`;
+        resultTitle.innerText = "🔴 DESCARTAR ACEITE (NO PASA) - Viscosidad >= 50.34 mPa·s, CPT >= 25%";
+        resultDesc.innerText = `Altura medida h = ${hFinalMedida} cm (>= ${H_LIMIT_CM.toFixed(2)} cm). Referencia de corte: 25% CPT, 50.34 mPa·s, 910.39 kg/m³ a 50.0 °C.`;
       }
     }
 
@@ -481,7 +584,7 @@
 
       resultBox.className = "result-card";
       resultTitle.innerText = "Estado del Ensayo: Inactivo";
-      resultDesc.innerText = "Activa la cámara, acomoda el tubo por encima de la línea verde y pulsa \"Listo\". Los 30.0s iniciarán cuando la línea amarilla cruce la línea verde.";
+      resultDesc.innerText = "Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa \"Listo\". Los 30.0s iniciarán cuando la línea amarilla cruce la marca verde.";
 
       if (stream) {
         requestAnimationFrame(trackLiquidLevel);
