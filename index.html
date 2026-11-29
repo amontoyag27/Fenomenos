@@ -277,9 +277,9 @@
     const duration = 30.0;
 
     // Parámetros de rastreo estabilizado para líquido oscuro / menisco
-    const SEARCH_WINDOW_PCT = 10.0;  // Ventana de búsqueda alrededor de la lectura filtrada
-    const MIN_GRADIENT = 18;         // Umbral de transición de luminancia
-    const MEDIAN_HISTORY_SIZE = 7;   // Ventana de mediana para eliminar saltos bruscos
+    const SEARCH_WINDOW_PCT = 10.0;
+    const MIN_GRADIENT = 18;
+    const MEDIAN_HISTORY_SIZE = 7;
     const MAX_LOST_FRAMES = 15;
 
     let stream = null;
@@ -299,40 +299,72 @@
     let hasInitialLock = false;
     let detectedYPercent = START_LINE_Y;
 
-    async function initCamera() {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { exact: "environment" } },
-          audio: false
-        });
-      } catch (e) {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    async function requestCameraStream() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("getUserMedia no disponible en este navegador o contexto (requiere HTTPS).");
       }
-      video.srcObject = stream;
-      videoTrack = stream.getVideoTracks()[0] || null;
-      setupZoomControls();
 
-      snapshotImg.style.display = 'none';
-      snapshotImg.src = '';
+      const attempts = [
+        { video: { facingMode: { exact: "environment" } }, audio: false },
+        { video: { facingMode: "environment" }, audio: false },
+        { video: true, audio: false }
+      ];
 
-      armedForStart = false;
-      timerStarted = false;
-      testCompleted = false;
-      crossFramesCount = 0;
-      lostFramesCount = 0;
-      recentYValues = [];
-      hasInitialLock = false;
-      detectedYPercent = START_LINE_Y;
+      let lastError = null;
+      for (const constraints of attempts) {
+        try {
+          return await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      throw lastError || new Error("No se pudo acceder a la cámara.");
+    }
 
-      statusBadge.innerText = "📷 Cámara activa. Pulsa 'Listo'";
-      statusBadge.style.color = "#38bdf8";
+    async function initCamera() {
       btnCam.disabled = true;
-      btnReady.disabled = false;
+      statusBadge.innerText = "⏳ Iniciando cámara...";
+      statusBadge.style.color = "#facc15";
 
-      dynamicLine.setAttribute('opacity', '1');
-      dynamicText.setAttribute('opacity', '1');
+      try {
+        if (stream) {
+          stream.getTracks().forEach(t => t.stop());
+          stream = null;
+        }
 
-      requestAnimationFrame(trackLiquidLevel);
+        stream = await requestCameraStream();
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+
+        videoTrack = stream.getVideoTracks()[0] || null;
+        setupZoomControls();
+
+        snapshotImg.style.display = 'none';
+        snapshotImg.src = '';
+
+        armedForStart = false;
+        timerStarted = false;
+        testCompleted = false;
+        crossFramesCount = 0;
+        lostFramesCount = 0;
+        recentYValues = [];
+        hasInitialLock = false;
+        detectedYPercent = START_LINE_Y;
+
+        statusBadge.innerText = "📷 Cámara activa. Pulsa 'Listo'";
+        statusBadge.style.color = "#38bdf8";
+        btnReady.disabled = false;
+
+        dynamicLine.setAttribute('opacity', '1');
+        dynamicText.setAttribute('opacity', '1');
+
+        requestAnimationFrame(trackLiquidLevel);
+      } catch (err) {
+        console.error("Error al iniciar cámara:", err);
+        btnCam.disabled = false;
+        statusBadge.innerText = `⚠️ Error cámara: ${err.name || err.message || "Revisa permisos"}`;
+        statusBadge.style.color = "#ef4444";
+      }
     }
 
     function setupZoomControls() {
@@ -346,18 +378,22 @@
       zoomSlider.disabled = !videoTrack;
 
       if (videoTrack && typeof videoTrack.getCapabilities === 'function') {
-        const caps = videoTrack.getCapabilities();
-        if (caps && typeof caps.zoom === 'object' && caps.zoom !== null) {
-          hardwareZoomSupported = true;
-          const minZ = caps.zoom.min || 1;
-          const maxZ = Math.min(caps.zoom.max || 6, 8);
-          const stepZ = caps.zoom.step || 0.1;
-          zoomSlider.min = String(minZ);
-          zoomSlider.max = String(maxZ);
-          zoomSlider.step = String(stepZ);
-          zoomSlider.value = String(Math.max(minZ, Math.min(maxZ, 1)));
-          currentZoom = parseFloat(zoomSlider.value);
-          zoomValue.innerText = currentZoom.toFixed(1) + "x";
+        try {
+          const caps = videoTrack.getCapabilities();
+          if (caps && typeof caps.zoom === 'object' && caps.zoom !== null) {
+            hardwareZoomSupported = true;
+            const minZ = caps.zoom.min || 1;
+            const maxZ = Math.min(caps.zoom.max || 6, 8);
+            const stepZ = caps.zoom.step || 0.1;
+            zoomSlider.min = String(minZ);
+            zoomSlider.max = String(maxZ);
+            zoomSlider.step = String(stepZ);
+            zoomSlider.value = String(Math.max(minZ, Math.min(maxZ, 1)));
+            currentZoom = parseFloat(zoomSlider.value);
+            zoomValue.innerText = currentZoom.toFixed(1) + "x";
+          }
+        } catch (_) {
+          hardwareZoomSupported = false;
         }
       }
       applyVisualZoomTransform();
@@ -400,7 +436,6 @@
       return sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
     }
 
-    // Dibuja en el canvas respetando el encuadre visible (object-fit: cover + zoom digital si aplica)
     function drawCroppedFrameToCanvas() {
       const vw = video.videoWidth;
       const vh = video.videoHeight;
@@ -491,7 +526,6 @@
         procCanvas.height = 240;
         drawCroppedFrameToCanvas();
 
-        // Analiza una franja estrecha al centro-derecha (x = 85..105) para evitar la regla a la izquierda
         const sampleX = 85;
         const sampleW = 20;
         const imgData = ctx.getImageData(sampleX, 0, sampleW, procCanvas.height);
@@ -587,4 +621,33 @@
       crossFramesCount = 0;
       lostFramesCount = 0;
       armedForStart = false;
-      recent
+      recentYValues = [];
+      hasInitialLock = false;
+      detectedYPercent = START_LINE_Y;
+
+      snapshotImg.style.display = 'none';
+      snapshotImg.src = '';
+
+      timerDisplay.innerText = "30.0s";
+      statusBadge.innerText = stream ? "📷 Cámara activa. Pulsa 'Listo'" : "1. Activa la Cámara";
+      statusBadge.style.color = stream ? "#38bdf8" : "#fff";
+      btnCam.disabled = Boolean(stream);
+      btnReady.disabled = !stream;
+
+      dynamicLine.setAttribute('y1', START_LINE_Y);
+      dynamicLine.setAttribute('y2', START_LINE_Y);
+      dynamicText.setAttribute('y', START_LINE_Y - 2);
+      dynamicLine.setAttribute('opacity', stream ? '1' : '0');
+      dynamicText.setAttribute('opacity', stream ? '1' : '0');
+
+      resultBox.className = "result-card";
+      resultTitle.innerText = "Estado del Ensayo: Inactivo";
+      resultDesc.innerText = "Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa \"Listo\". Los 30.0s iniciarán cuando la línea cian cruce la marca verde.";
+
+      if (stream) {
+        requestAnimationFrame(trackLiquidLevel);
+      }
+    }
+  </script>
+</body>
+</html>
