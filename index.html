@@ -200,21 +200,24 @@
 
     <div class="camera-card">
       <video id="webcam" autoplay playsinline muted></video>
-      <img id="snapshot-img" alt="Captura a los 30 segundos" />
+      <img id="snapshot-img" alt="Captura final a los 30 segundos" />
       <canvas id="proc-canvas" style="display:none;"></canvas>
 
       <svg class="overlay-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <!-- Banda de incertidumbre de disparo alrededor de h0 (±3.5% ≈ ±0.20 cm) -->
+        <rect x="5" y="21.5" width="90" height="7.0" fill="#22c55e" fill-opacity="0.10"/>
+
         <!-- Marca Punteada Verde de Inicio: h0 = 7.07 cm (70.7 mm) -->
         <line x1="5" y1="25" x2="95" y2="25" stroke="#22c55e" stroke-width="2" stroke-dasharray="3,3"/>
-        <text x="7" y="22" fill="#22c55e" font-size="3.6" font-weight="bold">INICIO h0 = 7.07 cm (70.7 mm)</text>
-
-        <!-- Línea Dinámica de Rastreo Real del Líquido -->
-        <line id="dynamic-level-line" x1="5" y1="25" x2="95" y2="25" stroke="#38bdf8" stroke-width="3" opacity="0"/>
-        <text id="dynamic-level-text" x="55" y="22" fill="#38bdf8" font-size="3.4" font-weight="bold" opacity="0">MENISCO DETECTADO</text>
+        <text x="7" y="20.5" fill="#22c55e" font-size="3.5" font-weight="bold">INICIO h0 = 7.07 cm (±0.20 cm)</text>
 
         <!-- Marca Continua Roja de Descarte: h_límite = 4.84 cm (48.4 mm desde base) -->
         <line x1="5" y1="65" x2="95" y2="65" stroke="#ef4444" stroke-width="2.5"/>
-        <text x="7" y="62" fill="#ef4444" font-size="3.6" font-weight="bold">DESCARTE h_límite = 4.84 cm (48.4 mm)</text>
+        <text x="7" y="62" fill="#ef4444" font-size="3.5" font-weight="bold">DESCARTE h_límite = 4.84 cm (48.4 mm)</text>
+
+        <!-- Línea de resultado: solo aparece sobre la fotografía congelada a los 30.0s -->
+        <line id="final-meniscus-line" x1="5" y1="65" x2="95" y2="65" stroke="#38bdf8" stroke-width="2.8" opacity="0"/>
+        <text id="final-meniscus-text" x="7" y="69.5" fill="#38bdf8" font-size="3.4" font-weight="bold" opacity="0">MENISCO FINAL DETECTADO</text>
       </svg>
 
       <div id="status-badge" class="status-badge">1. Activa la Cámara</div>
@@ -237,14 +240,14 @@
 
     <div id="result-box" class="result-card">
       <strong id="result-title">Estado del Ensayo: Inactivo</strong>
-      <span id="result-desc">Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa "Listo". Los 30.0s iniciarán cuando la línea cian cruce la marca verde.</span>
+      <span id="result-desc">Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm), activa la cámara y pulsa "Listo". El cronómetro arrancará automáticamente cuando el menisco alcance la zona de inicio (7.07 ± 0.20 cm) y evaluará la foto final a los 30.0s.</span>
     </div>
 
     <div class="info-box">
-      <strong>Protocolo Volumétrico y Óptico (50.0 °C):</strong><br>
+      <strong>Protocolo de Captura y Evaluación (50.0 °C):</strong><br>
       1. Reservorio D = 3.00 cm (A = 7.069 cm²), H = 11.50 cm (81.3 mL máx.), V0 = 50.0 mL → h0 = 7.07 cm.<br>
-      2. Pulsa <strong>Listo</strong>; al cruzar la línea verde (7.07 cm) inician <strong>30.0 s</strong> exactos.<br>
-      3. A los 30.0 s se congela la foto y se evalúa respecto a <strong>h_límite = 4.84 cm</strong> (25% CPT, 50.34 mPa·s, 910.39 kg/m³).
+      2. Pulsa <strong>Listo</strong>; al llegar el menisco al intervalo de inicio (<strong>7.07 ± 0.20 cm</strong>) corre el cronómetro de <strong>30.0 s</strong> sin interferencias en pantalla.<br>
+      3. Al llegar a <strong>0.0 s</strong> se toma una foto, se analiza la posición final del menisco y se evalúa frente a <strong>h_límite = 4.84 cm</strong> (25% CPT, 50.34 mPa·s, 910.39 kg/m³).
     </div>
 
   </div>
@@ -265,23 +268,22 @@
     const zoomSlider = document.getElementById('zoom-slider');
     const zoomValue = document.getElementById('zoom-value');
 
-    const dynamicLine = document.getElementById('dynamic-level-line');
-    const dynamicText = document.getElementById('dynamic-level-text');
+    const finalLine = document.getElementById('final-meniscus-line');
+    const finalText = document.getElementById('final-meniscus-text');
 
     // Cotas hidrodinámicas (Opción B)
     const H0_CM = 7.07;          // Marca verde (70.7 mm)
     const H_LIMIT_CM = 4.84;     // Marca roja (48.4 mm desde la base)
     const START_LINE_Y = 25.0;   // Posición Y% de h0 en SVG
     const LIMIT_LINE_Y = 65.0;   // Posición Y% de h_límite en SVG
-    const REQUIRED_CROSS_FRAMES = 5;
     const duration = 30.0;
 
-    // Parámetros de rastreo pre-inicio y post-cruce (movimiento real)
-    const SEARCH_WINDOW_PCT = 10.0;
-    const MIN_GRADIENT = 18;
-    const MIN_MOTION_DELTA = 3.5;    // Cambio temporal mínimo para considerar movimiento real tras cruzar inicio
-    const MEDIAN_HISTORY_SIZE = 7;
-    const MAX_LOST_FRAMES = 15;
+    // Intervalo de incertidumbre para disparo automático alrededor de h0 (25.0% ± 3.5% ≈ ±0.20 cm)
+    const TRIGGER_TOLERANCE_PCT = 3.5;
+    const TRIGGER_MIN_Y_PCT = START_LINE_Y - TRIGGER_TOLERANCE_PCT; // 21.5%
+    const TRIGGER_MAX_Y_PCT = START_LINE_Y + TRIGGER_TOLERANCE_PCT; // 28.5%
+    const REQUIRED_TRIGGER_FRAMES = 4;
+    const MIN_GRADIENT = 16;
 
     let stream = null;
     let videoTrack = null;
@@ -291,15 +293,9 @@
     let armedForStart = false;
     let timerStarted = false;
     let testCompleted = false;
-    let crossFramesCount = 0;
-    let lostFramesCount = 0;
+    let triggerFramesCount = 0;
     let timerInterval = null;
     let startTime = 0;
-
-    let prevRowLuminance = null;
-    let recentYValues = [];
-    let hasInitialLock = false;
-    let detectedYPercent = START_LINE_Y;
 
     async function requestCameraStream() {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -343,25 +339,19 @@
 
         snapshotImg.style.display = 'none';
         snapshotImg.src = '';
+        finalLine.setAttribute('opacity', '0');
+        finalText.setAttribute('opacity', '0');
 
         armedForStart = false;
         timerStarted = false;
         testCompleted = false;
-        crossFramesCount = 0;
-        lostFramesCount = 0;
-        prevRowLuminance = null;
-        recentYValues = [];
-        hasInitialLock = false;
-        detectedYPercent = START_LINE_Y;
+        triggerFramesCount = 0;
 
         statusBadge.innerText = "📷 Cámara activa. Pulsa 'Listo'";
         statusBadge.style.color = "#38bdf8";
         btnReady.disabled = false;
 
-        dynamicLine.setAttribute('opacity', '1');
-        dynamicText.setAttribute('opacity', '1');
-
-        requestAnimationFrame(trackLiquidLevel);
+        requestAnimationFrame(monitorPreStartZone);
       } catch (err) {
         console.error("Error al iniciar cámara:", err);
         btnCam.disabled = false;
@@ -426,24 +416,18 @@
     function setReady() {
       if (!stream || timerStarted || testCompleted) return;
       armedForStart = true;
-      crossFramesCount = 0;
+      triggerFramesCount = 0;
       btnReady.disabled = true;
-      statusBadge.innerText = "⏳ Listo. Esperando cruce de 7.07 cm...";
+      statusBadge.innerText = "⏳ Esperando menisco en 7.07 ± 0.20 cm...";
       statusBadge.style.color = "#22c55e";
     }
 
-    function computeMedian(arr) {
-      if (!arr.length) return START_LINE_Y;
-      const sorted = [...arr].sort((a, b) => a - b);
-      const mid = Math.floor(sorted.length / 2);
-      return sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-    }
-
-    function drawCroppedFrameToCanvas() {
+    // Dibuja el encuadre visible (incluyendo recorte por object-fit: cover y zoom digital si aplica)
+    function drawViewportFrame(targetCanvas, targetCtx) {
       const vw = video.videoWidth;
       const vh = video.videoHeight;
-      const cw = procCanvas.width;
-      const ch = procCanvas.height;
+      const cw = targetCanvas.width;
+      const ch = targetCanvas.height;
 
       const scale = hardwareZoomSupported ? 1 : Math.max(1, currentZoom);
       const viewAspect = cw / ch;
@@ -462,22 +446,31 @@
       const sx = Math.max(0, (vw - cropW) / 2);
       const sy = Math.max(0, (vh - cropH) / 2);
 
-      ctx.drawImage(video, sx, sy, cropW, cropH, 0, 0, cw, ch);
+      targetCtx.drawImage(video, sx, sy, cropW, cropH, 0, 0, cw, ch);
     }
 
     function isYellowTapePixel(r, g, b) {
       return r > 145 && g > 130 && b < 110 && (r - b) > 55 && (g - b) > 45;
     }
 
-    function updateMeniscusY(h, w, data) {
-      const currentRowLum = new Float32Array(h);
-      const currentRowYellowRatio = new Float32Array(h);
+    // Analiza una banda vertical [minYPct, maxYPct] y devuelve la posición Y% del menisco
+    function detectMeniscusInRange(canvas, context, minYPct, maxYPct) {
+      const h = canvas.height;
+      const w = canvas.width;
+      // Franja central dentro del tubo (evita marcas laterales si las hay)
+      const sampleX = Math.floor(w * 0.45);
+      const sampleW = Math.max(12, Math.floor(w * 0.22));
+      const imgData = context.getImageData(sampleX, 0, sampleW, h);
+      const data = imgData.data;
+
+      const rowLum = new Float32Array(h);
+      const rowYellow = new Float32Array(h);
 
       for (let y = 0; y < h; y++) {
         let lumSum = 0;
         let yellowCount = 0;
-        for (let x = 0; x < w; x++) {
-          const idx = (y * w + x) * 4;
+        for (let x = 0; x < sampleW; x++) {
+          const idx = (y * sampleW + x) * 4;
           const r = data[idx];
           const g = data[idx + 1];
           const b = data[idx + 2];
@@ -486,47 +479,28 @@
             yellowCount++;
           }
         }
-        currentRowLum[y] = lumSum / w;
-        currentRowYellowRatio[y] = yellowCount / w;
+        rowLum[y] = lumSum / sampleW;
+        rowYellow[y] = yellowCount / sampleW;
       }
 
-      let minY = 12;
-      let maxY = h - 12;
+      const minY = Math.max(4, Math.floor((minYPct / 100) * h));
+      const maxY = Math.min(h - 5, Math.ceil((maxYPct / 100) * h));
 
-      if (hasInitialLock && recentYValues.length > 0) {
-        const anchorPct = computeMedian(recentYValues);
-        const centerY = (anchorPct / 100) * h;
-        const halfBand = (SEARCH_WINDOW_PCT / 100) * h;
-        minY = Math.max(12, Math.floor(centerY - halfBand));
-        maxY = Math.min(h - 12, Math.ceil(centerY + halfBand));
-      }
-
-      const postStartMotionMode = timerStarted;
       let bestScore = 0;
       let bestY = null;
 
-      for (let y = minY; y < maxY; y++) {
-        const spatialGrad = Math.abs(currentRowLum[y + 1] - currentRowLum[y]);
-        const temporalMotion = prevRowLuminance
-          ? Math.abs(currentRowLum[y] - prevRowLuminance[y])
-          : 0;
+      for (let y = minY; y <= maxY; y++) {
+        // Promedio de 2 filas arriba vs 2 filas abajo para suavizar ruido de sensor
+        const above = (rowLum[y - 2] + rowLum[y - 1]) / 2;
+        const below = (rowLum[y + 1] + rowLum[y + 2]) / 2;
+        const grad = Math.abs(below - above);
 
-        let score = 0;
+        if (grad < MIN_GRADIENT) continue;
 
-        if (postStartMotionMode) {
-          // Tras cruzar la línea de inicio: exige movimiento temporal real y descarta bordes estáticos
-          if (spatialGrad >= MIN_GRADIENT && temporalMotion >= MIN_MOTION_DELTA) {
-            score = temporalMotion * 3.0 + spatialGrad;
-          }
-        } else {
-          // Antes de la línea de inicio: criterio espacial con apoyo de movimiento y filtro anti-cinta amarilla
-          if (spatialGrad >= MIN_GRADIENT) {
-            score = spatialGrad + temporalMotion * 1.2;
-          }
-        }
-
-        if (score > 0 && (currentRowYellowRatio[y] > 0.35 || currentRowYellowRatio[y + 1] > 0.35)) {
-          score *= 0.2;
+        let score = grad;
+        // Penaliza filas dominadas por cinta amarilla física
+        if (rowYellow[y] > 0.35 || rowYellow[y + 1] > 0.35) {
+          score *= 0.15;
         }
 
         if (score > bestScore) {
@@ -535,71 +509,34 @@
         }
       }
 
-      prevRowLuminance = currentRowLum;
-
-      if (bestY !== null) {
-        lostFramesCount = 0;
-        hasInitialLock = true;
-        const rawPercent = (bestY / h) * 100;
-        recentYValues.push(rawPercent);
-        if (recentYValues.length > MEDIAN_HISTORY_SIZE) {
-          recentYValues.shift();
-        }
-        detectedYPercent = computeMedian(recentYValues);
-      } else {
-        lostFramesCount++;
-        if (lostFramesCount >= MAX_LOST_FRAMES) {
-          hasInitialLock = false;
-          recentYValues = [];
-        }
-        detectedYPercent = recentYValues.length ? computeMedian(recentYValues) : detectedYPercent;
-      }
+      if (bestY === null) return null;
+      return (bestY / h) * 100;
     }
 
-    function trackLiquidLevel() {
-      if (!stream || testCompleted) return;
+    // Solo vigila la llegada del menisco a la zona de inicio antes de disparar los 30s
+    function monitorPreStartZone() {
+      if (!stream || timerStarted || testCompleted) return;
 
-      if (video.videoWidth > 0 && video.videoHeight > 0) {
+      if (armedForStart && video.videoWidth > 0 && video.videoHeight > 0) {
         procCanvas.width = 160;
         procCanvas.height = 240;
-        drawCroppedFrameToCanvas();
+        drawViewportFrame(procCanvas, ctx);
 
-        const sampleX = 85;
-        const sampleW = 20;
-        const imgData = ctx.getImageData(sampleX, 0, sampleW, procCanvas.height);
-        const data = imgData.data;
-        const h = procCanvas.height;
+        // Escanea desde arriba (8%) hasta el límite superior de tolerancia (28.5%)
+        const detectedYPct = detectMeniscusInRange(procCanvas, ctx, 8.0, TRIGGER_MAX_Y_PCT);
 
-        updateMeniscusY(h, sampleW, data);
-
-        dynamicLine.setAttribute('y1', detectedYPercent);
-        dynamicLine.setAttribute('y2', detectedYPercent);
-        dynamicText.setAttribute('y', Math.max(10, detectedYPercent - 2));
-
-        if (armedForStart && !timerStarted) {
-          if (detectedYPercent > START_LINE_Y) {
-            crossFramesCount++;
-            if (crossFramesCount >= REQUIRED_CROSS_FRAMES) {
-              startMeasurement();
-            }
-          } else {
-            crossFramesCount = 0;
+        if (detectedYPct !== null && detectedYPct >= TRIGGER_MIN_Y_PCT && detectedYPct <= TRIGGER_MAX_Y_PCT) {
+          triggerFramesCount++;
+          if (triggerFramesCount >= REQUIRED_TRIGGER_FRAMES) {
+            startMeasurement();
+            return;
           }
+        } else {
+          triggerFramesCount = 0;
         }
       }
 
-      requestAnimationFrame(trackLiquidLevel);
-    }
-
-    function captureSnapshot() {
-      if (!video.videoWidth || !video.videoHeight) return;
-      const snapCanvas = document.createElement('canvas');
-      snapCanvas.width = video.videoWidth;
-      snapCanvas.height = video.videoHeight;
-      const snapCtx = snapCanvas.getContext('2d');
-      snapCtx.drawImage(video, 0, 0, snapCanvas.width, snapCanvas.height);
-      snapshotImg.src = snapCanvas.toDataURL('image/jpeg', 0.92);
-      snapshotImg.style.display = 'block';
+      requestAnimationFrame(monitorPreStartZone);
     }
 
     function startMeasurement() {
@@ -607,16 +544,16 @@
 
       armedForStart = false;
       timerStarted = true;
-      statusBadge.innerText = "🔍 RASTREANDO MENISCO (30.0s)...";
-      statusBadge.style.color = "#38bdf8";
+      statusBadge.innerText = "⏱️ Ensayo en curso (30.0s)...";
+      statusBadge.style.color = "#eab308";
 
       startTime = Date.now();
       timerInterval = setInterval(updateTimer, 50);
     }
 
     function updateTimer() {
-      let elapsed = (Date.now() - startTime) / 1000;
-      let remaining = Math.max(0, duration - elapsed);
+      const elapsed = (Date.now() - startTime) / 1000;
+      const remaining = Math.max(0, duration - elapsed);
       timerDisplay.innerText = remaining.toFixed(1) + "s";
 
       if (remaining <= 0) {
@@ -634,21 +571,56 @@
     function finishTest() {
       timerStarted = false;
       testCompleted = true;
-      captureSnapshot();
-      statusBadge.innerText = "📷 Foto Capturada (30.0s)";
+
+      // 1. Capturar imagen final del encuadre actual
+      const analysisCanvas = document.createElement('canvas');
+      analysisCanvas.width = 360;
+      analysisCanvas.height = 540;
+      const analysisCtx = analysisCanvas.getContext('2d', { willReadFrequently: true });
+
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        drawViewportFrame(analysisCanvas, analysisCtx);
+        snapshotImg.src = analysisCanvas.toDataURL('image/jpeg', 0.92);
+        // Como drawViewportFrame ya aplicó el zoom digital, evitamos doble escala en snapshotImg
+        snapshotImg.style.transform = 'scale(1)';
+        snapshotImg.style.display = 'block';
+      }
+
+      // 2. Analizar la imagen estática capturada (de 26% hasta 92% de altura)
+      let finalYPct = detectMeniscusInRange(analysisCanvas, analysisCtx, START_LINE_Y + 1.0, 92.0);
+      if (finalYPct === null) {
+        // Respaldo ampliado si quedó muy cerca de la línea verde
+        finalYPct = detectMeniscusInRange(analysisCanvas, analysisCtx, 20.0, 92.0);
+      }
+
+      statusBadge.innerText = "📷 Análisis Completado (30.0s)";
       statusBadge.style.color = "#38bdf8";
 
-      const hMeasuredNum = computeMeasuredHeightCm(detectedYPercent);
+      if (finalYPct === null) {
+        resultBox.className = "result-card";
+        resultTitle.innerText = "⚠️ No se pudo detectar el menisco en la foto final";
+        resultDesc.innerText = "Revisa la iluminación o el encuadre del tubo en la imagen congelada y pulsa Reiniciar para repetir.";
+        return;
+      }
+
+      // Mostrar la posición detectada únicamente sobre la foto final
+      finalLine.setAttribute('y1', finalYPct);
+      finalLine.setAttribute('y2', finalYPct);
+      finalText.setAttribute('y', Math.min(96, finalYPct + 4));
+      finalLine.setAttribute('opacity', '1');
+      finalText.setAttribute('opacity', '1');
+
+      const hMeasuredNum = computeMeasuredHeightCm(finalYPct);
       const hFinalMedida = hMeasuredNum.toFixed(2);
 
       if (hMeasuredNum < H_LIMIT_CM) {
         resultBox.className = "result-card apto";
         resultTitle.innerText = "🟢 ACEITE APTO (PASA) - Viscosidad < 50.34 mPa·s, CPT < 25%";
-        resultDesc.innerText = `Altura medida h = ${hFinalMedida} cm (< ${H_LIMIT_CM.toFixed(2)} cm). Referencia de corte: 25% CPT, 50.34 mPa·s, 910.39 kg/m³ a 50.0 °C.`;
+        resultDesc.innerText = `Altura medida en foto final: h = ${hFinalMedida} cm (< ${H_LIMIT_CM.toFixed(2)} cm). Referencia de corte: 25% CPT, 50.34 mPa·s, 910.39 kg/m³ a 50.0 °C.`;
       } else {
         resultBox.className = "result-card descarte";
         resultTitle.innerText = "🔴 DESCARTAR ACEITE (NO PASA) - Viscosidad >= 50.34 mPa·s, CPT >= 25%";
-        resultDesc.innerText = `Altura medida h = ${hFinalMedida} cm (>= ${H_LIMIT_CM.toFixed(2)} cm). Referencia de corte: 25% CPT, 50.34 mPa·s, 910.39 kg/m³ a 50.0 °C.`;
+        resultDesc.innerText = `Altura medida en foto final: h = ${hFinalMedida} cm (>= ${H_LIMIT_CM.toFixed(2)} cm). Referencia de corte: 25% CPT, 50.34 mPa·s, 910.39 kg/m³ a 50.0 °C.`;
       }
     }
 
@@ -656,16 +628,15 @@
       clearInterval(timerInterval);
       timerStarted = false;
       testCompleted = false;
-      crossFramesCount = 0;
-      lostFramesCount = 0;
+      triggerFramesCount = 0;
       armedForStart = false;
-      prevRowLuminance = null;
-      recentYValues = [];
-      hasInitialLock = false;
-      detectedYPercent = START_LINE_Y;
 
       snapshotImg.style.display = 'none';
       snapshotImg.src = '';
+      applyVisualZoomTransform();
+
+      finalLine.setAttribute('opacity', '0');
+      finalText.setAttribute('opacity', '0');
 
       timerDisplay.innerText = "30.0s";
       statusBadge.innerText = stream ? "📷 Cámara activa. Pulsa 'Listo'" : "1. Activa la Cámara";
@@ -673,18 +644,12 @@
       btnCam.disabled = Boolean(stream);
       btnReady.disabled = !stream;
 
-      dynamicLine.setAttribute('y1', START_LINE_Y);
-      dynamicLine.setAttribute('y2', START_LINE_Y);
-      dynamicText.setAttribute('y', Math.max(10, START_LINE_Y - 2));
-      dynamicLine.setAttribute('opacity', stream ? '1' : '0');
-      dynamicText.setAttribute('opacity', stream ? '1' : '0');
-
       resultBox.className = "result-card";
       resultTitle.innerText = "Estado del Ensayo: Inactivo";
-      resultDesc.innerText = "Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm, copete libre 4.43 cm), ajusta el zoom, activa la cámara y pulsa \"Listo\". Los 30.0s iniciarán cuando la línea cian cruce la marca verde.";
+      resultDesc.innerText = "Vierte 50.0 mL con probeta en el tubo (h0 = 7.07 cm), activa la cámara y pulsa \"Listo\". El cronómetro arrancará automáticamente cuando el menisco alcance la zona de inicio (7.07 ± 0.20 cm) y evaluará la foto final a los 30.0s.";
 
       if (stream) {
-        requestAnimationFrame(trackLiquidLevel);
+        requestAnimationFrame(monitorPreStartZone);
       }
     }
   </script>
